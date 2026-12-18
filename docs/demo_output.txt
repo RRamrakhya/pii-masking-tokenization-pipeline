@@ -1,0 +1,50 @@
+Synthetic data: 5,000 customers, 20,000 orders, 2,000 support tickets (all fake people)
+
+== 1. Column policy: tokenize / mask / generalize / drop
+  BEFORE (customers.head(3)):
+    full_name                    email             phone date_of_birth zip_code      card_number
+  Elena Smith elena.smith0@example.com +1 (460) 821-5213    1937-07-17    76909 4233947357219693
+    Leo Rossi   leo.rossi1@example.com +1 (223) 822-2661    1961-12-03    13824 4400509783610320
+   Farid Chen  farid.chen2@example.com +1 (888) 829-4964    1986-06-28    94774 4668436636096316
+  AFTER:
+                                 email        phone age_band  zip3         card_number
+  tok_29174671097eda2496789c9529ffa3ac ***-***-5213    80-89 769XX ****-****-****-9693
+  tok_29bd1d6703397641acaeda2eaadcaef6 ***-***-2661    60-69 138XX ****-****-****-0320
+  tok_40ccf17f491a6c1f971a55b63d57ead8 ***-***-4964    30-39 947XX ****-****-****-6316
+  columns removed: ['full_name']
+  email masking alternative (when a human must read it): e***@example.com
+
+== 2. Tokens still join: orders x customers on tokenized email
+  raw join rows=20,000   tokenized join rows=20,000   identical plan per order: True
+  distinct customers by token: 4,902 == by raw email: 4,902
+  normalisation: 'ANA@X.COM ' and 'ana@x.com' share a token: True
+  missing values stay missing: None
+  field scoping: same value in field 'email' vs 'login' -> different tokens: True
+
+== 3. Why keyed HMAC and not a plain hash (dictionary attack on 5,000 known emails)
+  SHA-256 column re-identified by guessing: 5,000/5,000
+  HMAC tokens re-identified without the key: 0/5,000
+
+== 4. Free-text scanner on support tickets (planted PII known exactly)
+  kind          found  false+  missed
+  credit_card     223      10       0
+  email          1002       0       0
+  ip_address      162       0       0
+  phone           598       0       0
+  ssn              98       0       0
+  overall precision=0.995 recall=1.000  (574 tickets carry a random 16-digit order number and a version string as bait; a few order numbers still look like valid cards, which is why this is a baseline and not a guarantee)
+  example ticket : Please cancel my subscription. My number is +1 (902) 375-7183. Card on file 4463 2391 0066 3596. Seen from 201.160.74.158.
+  after redaction: Please cancel my subscription. My number is [PHONE]. Card on file [CREDIT_CARD]. Seen from [IP_ADDRESS].
+
+== 5. Release gate: scan the 'safe' outputs for anything still sensitive
+  raw tickets residual PII per column : {'body': 2093}
+  redacted tickets residual PII       : none
+  raw customers residual PII          : {'email': 5000, 'phone': 5000, 'card_number': 5000}
+  protected customers residual PII    : none
+  forgot to handle phone/card -> gate reports: {'phone': 5000, 'card_number': 5000}
+
+== 6. Right to erasure with a vault (random tokens, original kept in a separate store)
+  vault holds 1,000 subjects; grace.lopez316@example.com -> vt_54fb442e908b277187a37da9dce61c3a; rows in fact table for this subject: 11
+  authorised lookup before erasure: grace.lopez316@example.com
+  forget() removed 1 vault row; lookup now: None; downstream rows untouched (11) but permanently unlinkable to a person
+  the same email tokenized again gets a NEW token (no resurrection): True

@@ -1,0 +1,11 @@
+flowchart LR
+  RAWPII["Raw customers / orders / tickets<br/>(synthetic PII)"] --> POL{"Policy per column<br/>token, mask, generalize, drop"}
+  KEY["Secret key<br/>PII_TOKEN_KEY from env / secret manager"] --> TOK["Tokenizer<br/>HMAC-SHA256, deterministic"]
+  POL --> TOK
+  POL --> MASK["mask_email, mask_phone, mask_card<br/>generalize dob, age, zip"]
+  TOK --> VAULT[("Token vault<br/>token to original, access controlled")]
+  TOK --> SAFE["Protected dataset"]
+  MASK --> SAFE
+  SAFE --> SCAN["scan: find_residual_pii()<br/>regex + Luhn on free text"]
+  SCAN -->|"findings"| FAIL["fail the pipeline"]
+  SCAN -->|"clean"| PUB["publish to analytics"]
